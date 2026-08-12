@@ -21,7 +21,7 @@ func GetSkudLogs(skudDatabase *sql.DB, startDatetime *time.Time, endDatetime *ti
 									left join AcessPoint ap on ap.GIndex = pld.DoorIndex
 									where pl.ID is not null 
 										and (pld.TimeVal > @p1 and pld.TimeVal < @p2)
-									order by pld.TimeVal desc;`, startDatetime.Format("2006-02-01 15:04:05"), endDatetime.Format("2006-02-01 15:04:05"))
+									order by pld.TimeVal asc;`, startDatetime.Format("2006-02-01 15:04:05"), endDatetime.Format("2006-02-01 15:04:05"))
 
 	if err != nil {
 		return nil, err
