@@ -2,6 +2,7 @@ package utils
 
 import (
 	"fmt"
+	"time"
 )
 
 const (
@@ -32,4 +33,8 @@ func BeatifulLog(tag string, format string, args ...any) {
 		colorLightPink, tag, colorReset,
 		colorReset, fmt.Sprintf(format, args...), colorReset,
 	)
+}
+
+func StripTimezone(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 }

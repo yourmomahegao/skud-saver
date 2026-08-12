@@ -40,6 +40,8 @@ func GetSkudLogs(skudDatabase *sql.DB, startDatetime *time.Time, endDatetime *ti
 			continue
 		}
 
+		skudLog.Datetime = skudLog.Datetime.Add(-3 * time.Hour)
+
 		skudLogs = append(skudLogs, skudLog)
 	}
 
