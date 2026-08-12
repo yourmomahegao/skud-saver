@@ -49,10 +49,10 @@ func updateSkudInformation(mesDatabase *sql.DB, skudDatabase *sql.DB) error {
 	utils.BeatifulLog("updateSkudInformation()", "Getting last SKUD log datetime...")
 	lastSkudLogDatetime, err := workers.GetMesLastSkudLogDatetime(mesDatabase)
 
-	startDatetimeRaw := utils.StripTimezone(time.Now().AddDate(0, 0, -7))
+	startDatetimeRaw := time.Now().UTC().AddDate(0, 0, -7)
 	startDatetime := &startDatetimeRaw
 
-	endDatetimeRaw := utils.StripTimezone(time.Now())
+	endDatetimeRaw := time.Now().UTC()
 	endDatetime := &endDatetimeRaw
 
 	if lastSkudLogDatetime != nil {
