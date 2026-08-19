@@ -9,6 +9,7 @@ import (
 )
 
 func ConnectMes() (*sql.DB, error) {
+
 	host := os.Getenv("MES_DATABASE_HOST")
 	port := os.Getenv("MES_DATABASE_PORT")
 	dbname := os.Getenv("MES_DATABASE_DB")
@@ -22,11 +23,14 @@ func ConnectMes() (*sql.DB, error) {
 
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
+		db.Close()
 		return nil, err
 	}
+	defer db.Close()
 
 	err = db.Ping()
 	if err != nil {
+		db.Close()
 		return nil, err
 	}
 

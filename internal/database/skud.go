@@ -22,11 +22,14 @@ func ConnectSkud() (*sql.DB, error) {
 
 	db, err := sql.Open("sqlserver", dsn)
 	if err != nil {
+		db.Close()
 		return nil, err
 	}
+	defer db.Close()
 
 	err = db.Ping()
 	if err != nil {
+		db.Close()
 		return nil, err
 	}
 
