@@ -22,8 +22,8 @@ func GetSkudLogs(skudDatabase *sql.DB, startDatetime *time.Time, endDatetime *ti
 									where pl.ID is not null 
 										and (pld.TimeVal > @p1 and pld.TimeVal < @p2)
 									order by pld.TimeVal asc;`,
-		startDatetime.Add(3*time.Hour).Format("2006-02-01 15:04:05"),
-		endDatetime.Add(3*time.Hour).Format("2006-02-01 15:04:05"))
+		startDatetime.Add(3*time.Hour).Format("2006-01-02 15:04:05"),
+		endDatetime.Add(3*time.Hour).Format("2006-01-02 15:04:05"))
 
 	if err != nil {
 		return nil, err

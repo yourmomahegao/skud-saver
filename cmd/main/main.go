@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"database/sql"
-	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"skud/internal/database"
@@ -15,6 +17,8 @@ import (
 
 	"github.com/joho/godotenv"
 )
+
+const defaultUpdateInterval = 60
 
 func getUserId(users []models.AuthUser, surname string, name string, lastname string) *int {
 	for _, user := range users {
@@ -48,6 +52,10 @@ func updateSkudInformation(mesDatabase *sql.DB, skudDatabase *sql.DB) error {
 	// Getting last SKUD log datetime from MES database
 	utils.BeatifulLog("updateSkudInformation()", "Getting last SKUD log datetime...")
 	lastSkudLogDatetime, err := workers.GetMesLastSkudLogDatetime(mesDatabase)
+
+	if err != nil {
+		return err
+	}
 
 	startDatetimeRaw := time.Now().UTC().AddDate(0, 0, -7)
 	startDatetime := &startDatetimeRaw
@@ -96,80 +104,90 @@ func updateSkudInformation(mesDatabase *sql.DB, skudDatabase *sql.DB) error {
 	return nil
 }
 
-func mainRunner() {
-	utils.PrintSkudSaverLogo()
+// runSafely runs updateSkudInformation, converting a panic into a logged error
+// so that a single bad iteration never tears the whole process down.
+func runSafely(mesDatabase *sql.DB, skudDatabase *sql.DB) {
+	defer func() {
+		if r := recover(); r != nil {
+			utils.BeatifulLog("main()", "Recovered from panic in updateSkudInformation(): %v", r)
+		}
+	}()
 
-	// Loading dotenv file
-	err := godotenv.Load()
-	if err != nil {
-		utils.BeatifulLog("main()", "Error loading .env file: %e", err)
-		return
-	}
-
-	// Connecting to the MES database
-	mesDatabase, err := database.ConnectMes()
-
-	if err != nil {
-		utils.BeatifulLog("main()", "Error connecting to the MES database: %e", err)
-		return
-	}
-
-	utils.BeatifulLog("main()", "Connected to the MES database!")
-
-	// Connecting to the SKUD database
-	skudDatabase, err := database.ConnectSkud()
-
-	if err != nil {
-		utils.BeatifulLog("main()", "Error connecting to the SKUD database: %e", err)
-		return
-	}
-
-	utils.BeatifulLog("main()", "Connected to the SKUD database!")
-
-	// Getting update interval
-	updateInterval, err := strconv.Atoi(os.Getenv("UPDATE_INTERVAL_SECONDS"))
-
-	// Creating new ticker
-	ticker := time.NewTicker(time.Duration(updateInterval) * time.Second)
-	defer ticker.Stop()
-
-	err = updateSkudInformation(mesDatabase, skudDatabase)
-
-	if err != nil {
+	if err := updateSkudInformation(mesDatabase, skudDatabase); err != nil {
 		utils.BeatifulLog("main()", "Error in updateSkudInformation(): %e", err)
 		return
 	}
 
 	utils.BeatifulLog("main()", "Done updating SKUD information!")
-	utils.BeatifulLog("main()", "Sleeping for %ds...", updateInterval)
+}
 
-	// Updating skud information
-	for range ticker.C {
-		err = updateSkudInformation(mesDatabase, skudDatabase)
-
-		if err != nil {
-			utils.BeatifulLog("main()", "Error in updateSkudInformation(): %e", err)
-			return
+// connectWithRetry keeps trying to open a database connection until it succeeds
+// or the context is cancelled.
+func connectWithRetry(ctx context.Context, name string, connect func() (*sql.DB, error)) (*sql.DB, error) {
+	for {
+		db, err := connect()
+		if err == nil {
+			utils.BeatifulLog("main()", "Connected to the %s database!", name)
+			return db, nil
 		}
 
-		utils.BeatifulLog("main()", "Done updating SKUD information!")
-		utils.BeatifulLog("main()", "Sleeping for %ds...", updateInterval)
+		utils.BeatifulLog("main()", "Error connecting to the %s database: %e", name, err)
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 
-func runSafely() {
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Printf("[main] Recovered from panic: %v\n\r", r)
-		}
-	}()
-
-	mainRunner()
-}
-
 func main() {
+	utils.PrintSkudSaverLogo()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// Loading dotenv file
+	if err := godotenv.Load(); err != nil {
+		utils.BeatifulLog("main()", "Error loading .env file: %e", err)
+		return
+	}
+
+	// Getting update interval
+	updateInterval, err := strconv.Atoi(os.Getenv("UPDATE_INTERVAL_SECONDS"))
+	if err != nil || updateInterval <= 0 {
+		utils.BeatifulLog("main()", "Invalid UPDATE_INTERVAL_SECONDS, falling back to %ds", defaultUpdateInterval)
+		updateInterval = defaultUpdateInterval
+	}
+
+	// Connecting to the MES database
+	mesDatabase, err := connectWithRetry(ctx, "MES", database.ConnectMes)
+	if err != nil {
+		return
+	}
+	defer mesDatabase.Close()
+
+	// Connecting to the SKUD database
+	skudDatabase, err := connectWithRetry(ctx, "SKUD", database.ConnectSkud)
+	if err != nil {
+		return
+	}
+	defer skudDatabase.Close()
+
+	ticker := time.NewTicker(time.Duration(updateInterval) * time.Second)
+	defer ticker.Stop()
+
+	runSafely(mesDatabase, skudDatabase)
+	utils.BeatifulLog("main()", "Sleeping for %ds...", updateInterval)
+
 	for {
-		runSafely()
-		time.Sleep(time.Second)
+		select {
+		case <-ctx.Done():
+			utils.BeatifulLog("main()", "Shutdown signal received, closing database connections...")
+			return
+		case <-ticker.C:
+			runSafely(mesDatabase, skudDatabase)
+			utils.BeatifulLog("main()", "Sleeping for %ds...", updateInterval)
+		}
 	}
 }

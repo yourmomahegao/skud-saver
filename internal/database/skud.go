@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"time"
 
 	_ "github.com/denisenkom/go-mssqldb"
 )
@@ -22,13 +23,15 @@ func ConnectSkud() (*sql.DB, error) {
 
 	db, err := sql.Open("sqlserver", dsn)
 	if err != nil {
-		db.Close()
 		return nil, err
 	}
-	defer db.Close()
 
-	err = db.Ping()
-	if err != nil {
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(2)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(time.Minute)
+
+	if err = db.Ping(); err != nil {
 		db.Close()
 		return nil, err
 	}
